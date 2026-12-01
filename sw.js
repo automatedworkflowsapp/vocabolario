@@ -1,7 +1,7 @@
 // Service worker: l'app si apre anche offline. I dati stanno nel telefono (localStorage),
 // le chiamate allo script Google passano sempre dalla rete.
 // Pagina dell'app: prima la rete (scavalcando la cache HTTP di GitHub, 10 minuti), la copia salvata solo se offline.
-const VERSION = 'voc-v17';
+const VERSION = 'voc-v18';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

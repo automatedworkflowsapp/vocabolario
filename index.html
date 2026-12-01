@@ -313,7 +313,7 @@ const SECTIONS = [
     {h:'Categoria',type:'cat',label:'Categoria'}, {h:'Concetto',type:'area',label:'Concetto'},
     {h:'Esempio',type:'area',label:'Esempio'}, {h:'Fonte',type:'text',label:'Fonte'} ]},
 ];
-const APP_VERSION = '17 · 1 dic 2026';
+const APP_VERSION = '18 · 1 dic 2026';
 const SEC = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
 const LS = { cfg:'voc.cfg', data:'voc.data', out:'voc.outbox', sec:'voc.sec' };
 
@@ -647,6 +647,15 @@ function deckStep(dir, quiet){
   return deckItem(deck.order[deck.pos]);
 }
 const seenCount = () => deck.pos + 1;
+function deckRename(oldKey, newKey){
+  if (!newKey || newKey === oldKey) return;
+  const p = deck.order.indexOf(oldKey); if (p >= 0) deck.order[p] = newKey; save(DECK_KEY, deck);
+}
+function editFromDeck(it, back){
+  const done = () => back();
+  done.beforeSave = newKey => deckRename(it.key, newKey);   // prima del salvataggio, così il mazzo non perde la parola
+  openForm('Vocab', it, '', done);
+}
 
 const AGAIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
 function todayHTML(){
@@ -681,9 +690,11 @@ const todaySwiped = swipeable(() => $('today'), dir => { deckStep(dir); refreshT
 
 /* ---------- modalità ripasso ---------- */
 let rvShown = false;
-function openReview(){
-  rvShown = false;
-  openSheet({ title:'Ripasso', left:'Chiudi', body:'<div class="rv" id="rv"></div>', onClose: () => { if (!st.q && st.sec === 'Vocab') render(); } });
+function openReview(keepShown){
+  rvShown = !!keepShown;
+  openSheet({ title:'Ripasso', left:'Chiudi', right:'Modifica', body:'<div class="rv" id="rv"></div>',
+    onRight: () => { const it = deckCurrent(); if (it) editFromDeck(it, () => openReview(true)); },
+    onClose: () => { if (!st.q && st.sec === 'Vocab') render(); } });
   drawReview();
 }
 function drawReview(anim){
@@ -869,7 +880,7 @@ function openDetail(sid, i){
 }
 
 /* ---------- aggiunta / modifica ---------- */
-function openForm(sid, it=null, prefill=''){
+function openForm(sid, it=null, prefill='', onDone=null){
   const edit = !!it; let cur = sid;
   const vals = edit ? { ...it.f } : {};
   if (!edit && prefill) vals[SEC[sid].key] = sid === 'Latin' ? prefill : prefill.charAt(0).toUpperCase() + prefill.slice(1);
@@ -955,8 +966,10 @@ function openForm(sid, it=null, prefill=''){
         const old = h === 'Comuni' ? isCommon(it.f[h]) : String(it.f[h] ?? '').trim();
         const same = exB.has(h) ? isTrue(it.f[h]) === isTrue(v) : old === v;
         if (!same) changed[h] = v; }
+      if (onDone?.beforeSave) onDone.beforeSave(fields[s.key]);
       if (Object.keys(changed).length) queue({ type:'update', sheet:cur, row:it.row, key:it.key, fields:changed });
-      const i = findItem(st.model, cur, fields[s.key], it.row); closeSheet(); if (i >= 0) setTimeout(() => openDetail(cur, i), 340);
+      const i = findItem(st.model, cur, fields[s.key], it.row); closeSheet();
+      if (onDone) setTimeout(() => onDone(fields[s.key]), 340); else if (i >= 0) setTimeout(() => openDetail(cur, i), 340);
       toast(Object.keys(changed).length ? 'Salvato' : 'Nessuna modifica');
     } else {
       queue({ type:'add', sheet:cur, fields }); closeSheet();
@@ -964,7 +977,8 @@ function openForm(sid, it=null, prefill=''){
       st.q = ''; $('q').value = ''; $('clear').classList.add('hidden'); st.sec = cur; save(LS.sec, cur); render();
     }
   };
-  openSheet({ title: edit ? 'Modifica' : 'Nuova voce', left:'Annulla', right: edit ? 'Fine' : 'Aggiungi', onRight: doSave });
+  openSheet({ title: edit ? 'Modifica' : 'Nuova voce', left:'Annulla', right: edit ? 'Fine' : 'Aggiungi', onRight: doSave,
+    onLeft: () => { closeSheet(); if (onDone) setTimeout(() => onDone(null), 340); } });
   draw();
 }
 function autosize(t){ const f = () => { t.style.height = 'auto'; t.style.height = Math.max(66, t.scrollHeight) + 'px'; }; t.addEventListener('input', f); setTimeout(f); }

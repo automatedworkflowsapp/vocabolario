@@ -313,6 +313,7 @@ const SECTIONS = [
     {h:'Categoria',type:'cat',label:'Categoria'}, {h:'Concetto',type:'area',label:'Concetto'},
     {h:'Esempio',type:'area',label:'Esempio'}, {h:'Fonte',type:'text',label:'Fonte'} ]},
 ];
+const APP_VERSION = '16 · 1 dic 2026';
 const SEC = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
 const LS = { cfg:'voc.cfg', data:'voc.data', out:'voc.outbox', sec:'voc.sec' };
 
@@ -989,6 +990,7 @@ function openSettings(){
     <div class="li">Stato<span>${!navigator.onLine ? 'Offline' : st.lastError ? 'Errore' : 'Collegato'}</span></div>
     <div class="li">Ultima sincronizzazione<span>${st.base?.ts ? new Date(st.base.ts).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '—'}</span></div>
     <div class="li">Modifiche in attesa<span>${n}</span></div>
+    <div class="li">Versione app<span>${APP_VERSION}</span></div>
     <div class="li">Voci totali<span>${SECTIONS.reduce((a,s) => a + (st.model[s.id]?.items.length||0), 0).toLocaleString('it-IT')}</span></div></div>
     ${st.lastError ? `<p class="note">Ultimo errore: ${esc(st.lastError)}</p>` : ''}
     <div class="list"><button class="li btn" id="sNow">Sincronizza ora</button>${st.base?.url ? `<a class="li btn" href="${esc(st.base.url)}" target="_blank" style="text-decoration:none">Apri lo Sheet</a>` : ''}</div>
@@ -1071,7 +1073,15 @@ buildModel();
 if (!st.cfg) $('onb').classList.remove('hidden');
 render();
 if (st.cfg) sync({ silent:true });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadCtl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCtl || reloaded || $('sheet').classList.contains('open')) return;
+    reloaded = true; location.reload();
+  });
+}
 </script>
 </body>
 </html>

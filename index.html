@@ -47,6 +47,8 @@ header{position:fixed;top:0;left:0;right:0;z-index:20;padding-top:var(--safe-t);
 .pill svg{width:15px;height:15px}
 .pill.warn{color:var(--gold)} .pill.off{color:var(--muted)}
 .iconbtn{width:34px;height:34px;border-radius:17px;display:grid;place-items:center;background:var(--surface2);color:var(--accent)}
+.iconbtn.active{background:var(--accent);color:#fff}
+:root .iconbtn.active svg{color:#fff}
 .iconbtn svg{width:18px;height:18px}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:8px 16px 10px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -313,7 +315,8 @@ const SECTIONS = [
     {h:'Categoria',type:'cat',label:'Categoria'}, {h:'Concetto',type:'area',label:'Concetto'},
     {h:'Esempio',type:'area',label:'Esempio'}, {h:'Fonte',type:'text',label:'Fonte'} ]},
 ];
-const APP_VERSION = '18 · 1 dic 2026';
+const APP_VERSION = '19 · 26 dic 2026';
+const FLT_KEY = 'voc.flt';
 const SEC = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
 const LS = { cfg:'voc.cfg', data:'voc.data', out:'voc.outbox', sec:'voc.sec' };
 
@@ -485,11 +488,22 @@ function hilite(text, q){
 }
 
 /* Gruppi: [nome, [[item, indice]...], èLettera]. Categorie nell'ordine dello Sheet; le voci senza categoria in ordine alfabetico, per lettera. */
-function groupsOf(s){
+/* Filtri della lista (menu ≡): solo voci con Check, solo voci comuni. Valgono solo dove la colonna esiste. */
+const flt = Object.assign({ check:false, common:false }, load(FLT_KEY) || {});
+const fltCheckCol = sid => extrasOf(sid).find(x => x.bool && /check/i.test(x.h));
+const fltAvail = sid => ({ check: !!fltCheckCol(sid), common: (st.model[sid]?.headers || []).includes('Comuni') });
+const fltActive = sid => { const a = fltAvail(sid); return (flt.check && a.check) || (flt.common && a.common); };
+function fltPass(sid, it){
+  const a = fltAvail(sid);
+  if (flt.check && a.check && !isTrue(it.f[fltCheckCol(sid).h])) return false;
+  if (flt.common && a.common && !isCommon(it.f.Comuni)) return false;
+  return true;
+}
+function groupsOf(s, filtered){
   const items = st.model[s.id].items;
   const hasCat = s.group && st.model[s.id].headers.includes('Categoria');
   const g = new Map(); const none = [];
-  items.forEach((it,i) => { const c = hasCat ? String(it.f.Categoria||'').trim() : ''; if (!c) return none.push([it,i]);
+  items.forEach((it,i) => { if (filtered && !fltPass(s.id, it)) return; const c = hasCat ? String(it.f.Categoria||'').trim() : ''; if (!c) return none.push([it,i]);
     const k = norm(c); if (!g.has(k)) g.set(k, [c, [], false]); g.get(k)[1].push([it,i]); });
   const out = [...g.values()];
   const byTitle = (a, b) => a[0].title.localeCompare(b[0].title, 'it', { sensitivity:'base', ignorePunctuation:true });
@@ -509,14 +523,17 @@ function render(){
   if (!st.base){ list.innerHTML = '<div class="empty"><b>Caricamento…</b>Scarico il vocabolario dal tuo Sheet.</div>'; return; }
   if (st.q.trim()) { renderRail(null); return renderSearch(); }
   const s = SEC[st.sec];
-  const groups = groupsOf(s);
+  const groups = groupsOf(s, true);
+  $('catBtn').classList.toggle('active', fltActive(s.id));
   let html = '';
   if (s.id === 'Vocab') html += todayHTML();
   groups.forEach(([name, arr, isL], gi) => {
     html += `<section class="group" id="g${gi}">` + `<div class="ghead"${isL ? ' style="font-size:15px"' : ''}>${esc(name)}<span>${arr.length}</span></div>`
           + '<div class="card">' + arr.map(([it,i]) => rowHTML(s, it, i)).join('') + '</div></section>';
   });
-  if (!groups.some(g => g[1].length)) html = `<div class="empty"><b>Nessuna voce</b>Tocca + per aggiungere la prima.</div>`;
+  if (!groups.some(g => g[1].length)) html = fltActive(s.id)
+    ? (s.id === 'Vocab' ? todayHTML() : '') + `<div class="empty"><b>Nessuna voce con questo filtro</b>Tocca il pulsante blu in alto a destra per toglierlo.</div>`
+    : `<div class="empty"><b>Nessuna voce</b>Tocca + per aggiungere la prima.</div>`;
   list.innerHTML = html;
   renderRail(groups);
   const k = st.sec; if (renderedKey !== k){ renderedKey = k; window.scrollTo(0,0); }
@@ -985,16 +1002,32 @@ function autosize(t){ const f = () => { t.style.height = 'auto'; t.style.height 
 
 /* ---------- categorie ---------- */
 function openCats(){
-  const s = SEC[st.sec]; const all = groupsOf(s);
-  const cats = all.map((g, gi) => [g, gi]).filter(([g]) => !g[2]);
-  const firstL = all.findIndex(g => g[2]); const nL = all.filter(g => g[2]).reduce((a, g) => a + g[1].length, 0);
-  if (!cats.length) return toast(`${s.label}: nessuna categoria · usa l’indice A–Z a destra`);
-  const body = `<div class="list">${cats.map(([[n, arr], gi]) => `<button class="li" data-g="${gi}">${esc(n)}<span>${arr.length}</span></button>`).join('')}</div>`
-    + (firstL >= 0 ? `<div class="list"><button class="li" data-g="${firstL}">Senza categoria · A–Z<span>${nL}</span></button></div>` : '');
-  openSheet({ title:`Categorie · ${s.label}`, left:'Chiudi', body });
-  $('sBody').querySelectorAll('[data-g]').forEach(b => b.onclick = () => { closeSheet();
-    const el = $('g' + b.dataset.g);
-    if (el) window.scrollTo({ top: el.offsetTop - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head-h')) + 2, behavior:'smooth' }); });
+  const s = SEC[st.sec], av = fltAvail(s.id);
+  const draw = () => {
+    const all = groupsOf(s, true);
+    const cats = all.map((g, gi) => [g, gi]).filter(([g]) => !g[2]);
+    const firstL = all.findIndex(g => g[2]); const nL = all.filter(g => g[2]).reduce((a, g) => a + g[1].length, 0);
+    const tot = all.reduce((a, g) => a + g[1].length, 0);
+    let body = '';
+    if (av.check || av.common){
+      body += `<div class="list">`
+        + (av.check ? `<div class="li toggle-row" style="justify-content:space-between">Solo con ${esc(fltCheckCol(s.id).h)}<button class="sw ${flt.check ? 'on' : ''}" data-flt="check" aria-label="Solo con Check"></button></div>` : '')
+        + (av.common ? `<div class="li toggle-row" style="justify-content:space-between">Solo comuni<button class="sw ${flt.common ? 'on' : ''}" data-flt="common" aria-label="Solo comuni"></button></div>` : '')
+        + `</div><p class="note" style="margin:-6px 0 10px">${fltActive(s.id) ? `Filtro attivo: ${tot.toLocaleString('it-IT')} voci mostrate. Il pulsante ≡ resta blu finché non lo togli.` : 'Filtra la lista per vedere solo queste voci.'}</p>`;
+    }
+    if (cats.length) body += `<div class="list">${cats.map(([[n, arr], gi]) => `<button class="li" data-g="${gi}">${esc(n)}<span>${arr.length}</span></button>`).join('')}</div>`;
+    if (firstL >= 0) body += `<div class="list"><button class="li" data-g="${firstL}">Senza categoria · A–Z<span>${nL}</span></button></div>`;
+    if (!cats.length && firstL < 0) body += `<p class="note">Nessuna voce con questo filtro.</p>`;
+    $('sBody').innerHTML = body;
+    $('sBody').querySelectorAll('[data-flt]').forEach(t => t.onclick = () => {
+      flt[t.dataset.flt] = !flt[t.dataset.flt]; save(FLT_KEY, flt); renderedKey = ''; render(); draw(); });
+    $('sBody').querySelectorAll('[data-g]').forEach(btn => btn.onclick = () => { closeSheet();
+      const el = $('g' + btn.dataset.g);
+      if (el) window.scrollTo({ top: el.offsetTop - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head-h')) + 2, behavior:'smooth' }); });
+  };
+  if (!(av.check || av.common) && !groupsOf(s, true).some(g => !g[2])) return toast(`${s.label}: nessuna categoria · usa l’indice A–Z a destra`);
+  openSheet({ title:`Filtri e categorie · ${s.label}`, left:'Chiudi', body:'' });
+  draw();
 }
 
 /* ---------- impostazioni ---------- */

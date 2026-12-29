@@ -138,6 +138,7 @@ mark{background:var(--gold-soft);color:inherit;border-radius:3px;padding:0 1px}
 .rvnav button.main{background:var(--accent);color:#fff;flex:1.4}
 .rvnav button.ok{color:#2E9E4F}
 .rvnav svg{width:18px;height:18px}
+#dtSwipe{min-height:100%;touch-action:pan-y}
 .rvtip{text-align:center;font-size:12px;color:var(--faint);padding:2px 0 10px}
 
 /* ---------- barra in basso ---------- */
@@ -315,7 +316,7 @@ const SECTIONS = [
     {h:'Categoria',type:'cat',label:'Categoria'}, {h:'Concetto',type:'area',label:'Concetto'},
     {h:'Esempio',type:'area',label:'Esempio'}, {h:'Fonte',type:'text',label:'Fonte'} ]},
 ];
-const APP_VERSION = '19 · 26 dic 2026';
+const APP_VERSION = '20 · 29 dic 2026';
 const FLT_KEY = 'voc.flt';
 const SEC = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
 const LS = { cfg:'voc.cfg', data:'voc.data', out:'voc.outbox', sec:'voc.sec' };
@@ -756,6 +757,7 @@ function wireReview(it, cc){
   };
 }
 const rvReviewSwiped = swipeable(() => $('rvCard'), dir => rvGo(dir));
+const dtSwiped = swipeable(() => $('dtSwipe'), dir => navStep(dir));
 
 function renderSearch(){
   const q = st.q.trim(), toks = norm(q).split(/\s+/).filter(Boolean);
@@ -855,8 +857,28 @@ const yesNoValue = (x, on) => x.style === 'bool' ? on : x.style === 'x' ? (on ? 
 const canWriteBool = x => !x || x.style !== 'bool' || (st.base?.v || 1) >= 2;
 
 /* ---------- dettaglio ---------- */
-function openDetail(sid, i){
+/* Scorrimento tra le voci nella scheda aperta: stesso ordine della lista (categorie, filtri, ricerca). */
+let nav = null;
+function navHere(sid, it){
+  if (!nav) return false;
+  const [s2, k, row] = nav.items[nav.pos] || [];
+  if (s2 !== sid) return false;
+  if (row && it.row === row){ nav.items[nav.pos][1] = it.key; return true; }   // segue anche un cambio di nome
+  return k === it.key;
+}
+function navStep(dir){
+  if (!nav) return;
+  const p = nav.pos + dir;
+  if (p < 0) return toast('Sei alla prima voce');
+  if (p >= nav.items.length) return toast('Sei all’ultima voce');
+  const [sid, key, row] = nav.items[p];
+  const i = findItem(st.model, sid, key, row);
+  if (i < 0){ nav.pos = p; return navStep(dir); }          // voce eliminata nel frattempo: salta
+  nav.pos = p; openDetail(sid, i, dir);
+}
+function openDetail(sid, i, anim){
   const s = SEC[sid], it = st.model[sid].items[i]; if (!it) return;
+  const inNav = navHere(sid, it);
   st.open = { sid, key: it.key };
   const f = it.f; const b = [];
   const badges = [];
@@ -884,10 +906,15 @@ function openDetail(sid, i){
   ex.filter(x => x.bool && canWriteBool(x)).forEach((x, k) => b.push(`<button class="act ${isTrue(f[x.h])?'ok':''}" data-yn="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${isTrue(f[x.h]) ? '<path d="m5 12.5 4.5 4.5L19 7"/>' : '<rect x="4" y="4" width="16" height="16" rx="4"/>'}</svg>${esc(x.h)}</button>`));
   b.push(`<button class="act" id="aCopy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Copia</button>`);
   b.push(`<button class="act red" id="aDel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Elimina</button></div>`);
-  openSheet({ title: s.label, left:'Chiudi', right:'Modifica', body:b.join(''), onRight:() => openForm(sid, it) });
+  if (inNav && nav.items.length > 1) b.push('<div class="rvtip" style="padding-top:4px">Scorri a sinistra o a destra per la voce successiva o precedente</div>');
+  openSheet({ title: inNav && nav.items.length > 1 ? `${s.label} · ${nav.pos + 1}/${nav.items.length}` : s.label,
+    left:'Chiudi', right:'Modifica', body:`<div id="dtSwipe">${b.join('')}</div>`, onRight:() => openForm(sid, it) });
+  if (!inNav) nav = null;
+  if (anim){ const c = $('dtSwipe'); c.style.transition = 'none'; c.style.transform = `translateX(${anim > 0 ? 40 : -40}px)`; c.style.opacity = '0';
+    requestAnimationFrame(() => { c.style.transition = 'transform .18s ease, opacity .18s ease'; c.style.transform = ''; c.style.opacity = ''; }); }
   $('aCopy').onclick = () => { navigator.clipboard?.writeText([it.key, f.Significato || f.Concetto, f.Esempio].filter(Boolean).join('\n\n')); toast('Copiato'); };
   $('aDel').onclick = () => { if (!confirm(`Eliminare «${it.title}» anche dallo Sheet?`)) return;
-    queue({ type:'delete', sheet:sid, row:it.row, key:it.key }); closeSheet(); toast('Eliminato'); };
+    queue({ type:'delete', sheet:sid, row:it.row, key:it.key }); nav = null; closeSheet(); toast('Eliminato'); };
   const ynx = ex.filter(x => x.bool && canWriteBool(x));
   $('sBody').querySelectorAll('[data-yn]').forEach(btn => btn.onclick = () => { const x = ynx[+btn.dataset.yn];
     queue({ type:'update', sheet:sid, row:it.row, key:it.key, fields:{ [x.h]: yesNoValue(x, !isTrue(f[x.h])) } });
@@ -1082,7 +1109,10 @@ $('list').onclick = e => {
   if (e.target.closest('#todayNext')){ e.stopPropagation(); deckStep(1); refreshToday(1); return; }
   if (e.target.closest('#today')){ if (todaySwiped()) return; return openReview(); }
   if (e.target.closest('#addFromSearch')) return openForm(st.sec, null, st.q.trim());
-  const r = e.target.closest('[data-s]'); if (r) openDetail(r.dataset.s, +r.dataset.i); };
+  const r = e.target.closest('[data-s]'); if (!r) return;
+  const rows = [...$('list').querySelectorAll('.row[data-s]')];
+  nav = { items: rows.map(x => { const it = st.model[x.dataset.s].items[+x.dataset.i]; return [x.dataset.s, it?.key, it?.row]; }), pos: rows.indexOf(r) };
+  openDetail(r.dataset.s, +r.dataset.i); };
 let qT; $('q').addEventListener('input', e => { st.q = e.target.value; $('clear').classList.toggle('hidden', !st.q);
   clearTimeout(qT); qT = setTimeout(() => { render(); window.scrollTo(0,0); }, 90); });
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });

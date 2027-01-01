@@ -302,6 +302,10 @@ const SECTIONS = [
     {h:'Parola',type:'key',label:'Parola'}, {h:'Significato',type:'area',label:'Significato'},
     {h:'Esempio',type:'area',label:'Esempi',hint:'Una frase per riga'}, {h:'Categoria',type:'cat',label:'Categoria'},
     {h:'Source',type:'text',label:'Fonte',hint:'Dove l’hai sentita'}, {h:'Comuni',type:'toggle',label:'Di uso comune'} ]},
+  { id:'ENG', label:'Inglese', key:'Parola', prev:'Significato', group:false, fields:[
+    {h:'Parola',type:'key',label:'Parola'}, {h:'Significato',type:'area',label:'Significato'},
+    {h:'Esempio',type:'area',label:'Esempi',hint:'Una frase per riga'},
+    {h:'Source',type:'text',label:'Fonte',hint:'Dove l’hai sentita'}, {h:'Comuni',type:'toggle',label:'Di uso comune'} ]},
   { id:'Locuzioni', label:'Locuzioni', key:'Locuzione', prev:'Significato', group:true, fields:[
     {h:'Locuzione',type:'key',label:'Locuzione'}, {h:'Significato',type:'area',label:'Significato'},
     {h:'Esempio',type:'area',label:'Esempi',hint:'Una frase per riga'}, {h:'Categoria',type:'cat',label:'Categoria'} ]},
@@ -316,7 +320,7 @@ const SECTIONS = [
     {h:'Categoria',type:'cat',label:'Categoria'}, {h:'Concetto',type:'area',label:'Concetto'},
     {h:'Esempio',type:'area',label:'Esempio'}, {h:'Fonte',type:'text',label:'Fonte'} ]},
 ];
-const APP_VERSION = '20 · 29 dic 2026';
+const APP_VERSION = '21 · 1 gen 2027';
 const FLT_KEY = 'voc.flt';
 const SEC = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
 const LS = { cfg:'voc.cfg', data:'voc.data', out:'voc.outbox', sec:'voc.sec' };
@@ -333,7 +337,7 @@ function save(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
-const lines = s => String(s ?? '').split('\n').map(x => x.trim().replace(/;$/,'').trim()).filter(Boolean);
+const lines = s => String(s ?? '').split('\n').map(x => x.trim().replace(/;$/,'').trim()).filter(x => x && !/^[-–—]+$/.test(x));
 const isCommon = v => ['1','x','sì','si','true'].includes(String(v ?? '').trim().toLowerCase()) || v === true;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
 let toastT;
@@ -457,8 +461,10 @@ function ago(ts){
   if (s < 86400) return Math.floor(s/3600) + ' h'; return new Date(ts).toLocaleDateString('it-IT',{day:'numeric',month:'short'});
 }
 
+const shownSections = () => SECTIONS.filter(s => !st.base?.data || st.base.data[s.id]);
 function renderChips(){
-  $('chips').innerHTML = SECTIONS.map(s => `<button class="chip ${!st.q && st.sec===s.id?'on':''}" data-sec="${s.id}">${s.label}<small>${st.model[s.id]?.items.length ?? ''}</small></button>`).join('');
+  if (st.base?.data && !st.base.data[st.sec]) st.sec = 'Vocab';
+  $('chips').innerHTML = shownSections().map(s => `<button class="chip ${!st.q && st.sec===s.id?'on':''}" data-sec="${s.id}">${s.label}<small>${st.model[s.id]?.items.length ?? ''}</small></button>`).join('');
 }
 
 function rowHTML(s, it, idx, hl){
